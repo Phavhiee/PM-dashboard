@@ -55,29 +55,53 @@ export default async function PublicPortalPage({ params }: Props) {
     .eq('id', portalLink.id)
     .then(() => {}) // eslint-disable-line
 
-  // Fetch public data — filtered to the portal's product/project scope if set
+  // Fetch public data.
+  // If product_ids / project_ids are empty, show ALL — empty array means "no scope restriction".
   const productIds: string[] = portalLink.product_ids ?? []
   const projectIds: string[] = portalLink.project_ids ?? []
 
+  // Build base queries then conditionally filter by scope
+  const productsQuery = supabase
+    .from('products')
+    .select('id, name, status, health_status, description, target_date')
+    .order('name')
+  if (productIds.length > 0) productsQuery.in('id', productIds)
+
+  const projectsQuery = supabase
+    .from('projects')
+    .select('id, name, status, completion_percentage, end_date, description')
+    .order('name')
+  if (projectIds.length > 0) projectsQuery.in('id', projectIds)
+
+  const releasesQuery = supabase
+    .from('releases')
+    .select('id, name, version, status, planned_date, environment, products:product_id(name)')
+    .in('status', ['planning','ready','in_progress','deployed'])
+    .order('planned_date')
+  if (productIds.length > 0) releasesQuery.in('product_id', productIds)
+
+  const decisionsQuery = supabase
+    .from('decisions')
+    .select('id, title, decision_date, impact, status, reason')
+    .eq('status', 'decided')
+    .order('decision_date', { ascending: false })
+    .limit(5)
+  if (productIds.length > 0) decisionsQuery.in('product_id', productIds)
+
+  const milestonesQuery = supabase
+    .from('project_milestones')
+    .select('id, name, due_date, status, projects:project_id(name)')
+    .neq('status', 'missed')
+    .order('due_date')
+    .limit(10)
+  if (projectIds.length > 0) milestonesQuery.in('project_id', projectIds)
+
   const [productsRes, projectsRes, releasesRes, decisionsRes, milestonesRes] = await Promise.all([
-    supabase.from('products').select('id, name, status, health_status, description, target_date')
-      .in('id', productIds.length > 0 ? productIds : ['00000000-0000-0000-0000-000000000000']) as any,
-    supabase.from('projects').select('id, name, status, completion_percentage, end_date, description')
-      .in('id', projectIds.length > 0 ? projectIds : ['00000000-0000-0000-0000-000000000000']) as any,
-    supabase.from('releases').select('id, name, version, status, planned_date, environment, products:product_id(name)')
-      .in('product_id', productIds.length > 0 ? productIds : ['00000000-0000-0000-0000-000000000000'])
-      .in('status', ['planning','ready','in_progress','deployed'])
-      .order('planned_date') as any,
-    supabase.from('decisions').select('id, title, decision_date, impact, status, reason')
-      .in('product_id', productIds.length > 0 ? productIds : ['00000000-0000-0000-0000-000000000000'])
-      .eq('status', 'decided')
-      .order('decision_date', { ascending: false })
-      .limit(5) as any,
-    supabase.from('project_milestones').select('id, name, due_date, status, projects:project_id(name)')
-      .in('project_id', projectIds.length > 0 ? projectIds : ['00000000-0000-0000-0000-000000000000'])
-      .neq('status', 'missed')
-      .order('due_date')
-      .limit(10) as any,
+    productsQuery as any,
+    projectsQuery as any,
+    releasesQuery as any,
+    decisionsQuery as any,
+    milestonesQuery as any,
   ])
 
   const products  = (productsRes.data  ?? []) as any[]
